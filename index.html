@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>Ticket Demo - Consulta de comprobante</title>
+    <style>
+        :root { --color: #6f42c1; }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+            font-size: 16px;
+            line-height: 1.4;
+            color: #22252b;
+            background: #f2f3f5;
+        }
+        header { background: var(--color); color: #fff; padding: 18px 16px 64px; }
+        header div, main { max-width: 520px; margin: 0 auto; }
+        header strong { font-size: 20px; }
+        header span { display: block; font-size: 14px; }
+        main { padding: 0 12px 32px; margin-top: -48px; }
+        .tarjeta { background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 2px 10px rgba(0, 0, 0, .12); }
+        .resumen { display: flex; gap: 14px; align-items: center; padding: 18px 16px; }
+        .letra {
+            flex: none; width: 54px; height: 54px; border: 2px solid var(--color); border-radius: 8px;
+            color: var(--color); font-size: 32px; font-weight: 700; line-height: 50px; text-align: center;
+        }
+        h1 { font-size: 18px; margin: 0; }
+        .numero { font-variant-numeric: tabular-nums; }
+        .total { padding: 0 16px 18px; }
+        .total span { display: block; font-size: 14px; color: #5b606b; }
+        .total b { font-size: 32px; font-variant-numeric: tabular-nums; }
+        h2 { font-size: 15px; margin: 0; padding: 14px 16px 4px; border-top: 1px solid #e3e5e9; color: var(--color); }
+        dl { margin: 0; padding: 0 16px 12px; }
+        dl div { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; }
+        dt { color: #5b606b; flex: none; }
+        dd { margin: 0; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+        .vacio { padding: 28px 16px; text-align: center; }
+        footer { padding: 16px 8px 0; font-size: 14px; color: #5b606b; text-align: center; }
+        [hidden] { display: none !important; }
+    </style>
+</head>
+<body>
+    <header>
+        <div><strong>Ticket Demo</strong><span>Consulta de comprobante de demostración</span></div>
+    </header>
+
+    <main>
+        <div class="tarjeta">
+            <div id="vacio" class="vacio">No hay datos de un ticket para mostrar. Escaneá el QR de un ticket de demostración.</div>
+
+            <div id="comprobante" hidden>
+                <div class="resumen">
+                    <div class="letra" id="letra"></div>
+                    <div>
+                        <h1 id="tipo"></h1>
+                        <div class="numero" id="numero"></div>
+                    </div>
+                </div>
+                <div class="total"><span>Importe total</span><b id="total"></b></div>
+                <div id="secciones"></div>
+            </div>
+        </div>
+        <footer>
+            Comprobante de demostración, sin validez fiscal. Esta página no pertenece a ARCA ni verifica comprobantes:
+            solo muestra los datos incluidos en el QR.
+        </footer>
+    </main>
+
+    <script>
+        // Orden de los campos: tiene que coincidir con qr-demo.js de cada proyecto
+        const CAMPOS = ['version', 'sistema', 'letra', 'pv', 'numero', 'fecha', 'hora', 'emisorCuit', 'emisor',
+                        'clienteCuit', 'cliente', 'neto', 'iva', 'otros', 'total', 'pago', 'cae', 'caeVto'];
+        const COLORES = { 1: '#6f42c1', 2: '#00796b', 3: '#1565c0', 4: '#bf4300' };
+        const TIPOS = {
+            A: 'Tique Factura A (Cód. 81)',
+            B: 'Tique Factura B (Cód. 06)',
+            C: 'Tique Factura C (Cód. 11)'
+        };
+
+        function leerDatos() {
+            try {
+                const base64 = location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/');
+                const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+                const valores = new TextDecoder('utf-8', { fatal: true }).decode(bytes).split('|');
+                if (valores.length !== CAMPOS.length || valores[0] !== '1') return null;
+                const datos = {};
+                CAMPOS.forEach((campo, i) => datos[campo] = valores[i]);
+                return TIPOS[datos.letra] ? datos : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function pesos(valor) {
+            return '$ ' + (Number(valor) || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+
+        function agregarSeccion(titulo, filas) {
+            const conDatos = filas.filter(fila => fila[1]);
+            if (!conDatos.length) return;
+            const h2 = document.createElement('h2');
+            h2.textContent = titulo;
+            const dl = document.createElement('dl');
+            conDatos.forEach(([nombre, valor]) => {
+                const div = document.createElement('div');
+                const dt = document.createElement('dt');
+                const dd = document.createElement('dd');
+                dt.textContent = nombre;
+                dd.textContent = valor;
+                div.append(dt, dd);
+                dl.append(div);
+            });
+            document.getElementById('secciones').append(h2, dl);
+        }
+
+        function mostrar() {
+            const d = leerDatos();
+            document.getElementById('vacio').hidden = !!d;
+            document.getElementById('comprobante').hidden = !d;
+            document.getElementById('secciones').textContent = '';
+            if (!d) return;
+
+            document.documentElement.style.setProperty('--color', COLORES[d.sistema] || COLORES[1]);
+            document.getElementById('letra').textContent = d.letra;
+            document.getElementById('tipo').textContent = TIPOS[d.letra];
+            document.getElementById('numero').textContent = 'N.º ' + d.pv + '-' + d.numero;
+            document.getElementById('total').textContent = pesos(d.total);
+
+            agregarSeccion('Comprobante', [
+                ['Fecha de emisión', d.fecha],
+                ['Hora', d.hora],
+                ['Punto de venta', d.pv],
+                ['Número', d.numero],
+                ['Moneda', 'Pesos argentinos'],
+                ['Forma de pago', d.pago]
+            ]);
+            agregarSeccion('Emisor', [['Razón social', d.emisor], ['CUIT', d.emisorCuit]]);
+            agregarSeccion('Receptor', [['Nombre', d.cliente], ['CUIT', d.clienteCuit]]);
+            agregarSeccion('Importes', [
+                ['Neto gravado', d.letra === 'A' && pesos(d.neto)],
+                ['IVA', d.letra === 'A' && pesos(d.iva)],
+                ['IVA contenido', d.letra === 'B' && pesos(d.iva)],
+                ['Otros tributos', Number(d.otros) > 0 && pesos(d.otros)],
+                ['Total', pesos(d.total)]
+            ]);
+            agregarSeccion('Autorización simulada', [['CAE', d.cae], ['Vencimiento', d.cae && d.caeVto]]);
+        }
+
+        window.addEventListener('hashchange', mostrar);
+        mostrar();
+    </script>
+</body>
+</html>
